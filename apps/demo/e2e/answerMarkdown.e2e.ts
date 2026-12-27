@@ -107,6 +107,17 @@ test('headings, recipe steps, cell breaks, nested emphasis, escapes and autolink
   await expect(links.locator('a').first()).toHaveAttribute('href', 'http://localhost:4615/books/piranesi');
 });
 
+test('an old price between tildes is drawn crossed out', async ({ page }) => {
+  await stubWallet(page, 'Piranesi is on sale: ~~$18~~ **$12**, about ~2 days to ship.');
+  await page.goto('/?module=inline');
+  await ask(page, 'Is Piranesi on sale?');
+
+  const answer = page.locator('.aic-answer p');
+  await expect(answer).toHaveText('Piranesi is on sale: $18 $12, about ~2 days to ship.');
+  await expect(answer.locator('del')).toHaveText('$18');
+  await expect(answer.locator('del')).toHaveCSS('text-decoration-line', 'line-through');
+});
+
 test('Arabic questions, headings and paragraphs align right, while Latin text stays left', async ({ page }) => {
   await stubWallet(page, [
     '# العنوان الأول', '**عنوان بخط عريض**', 'هذه فقرة بالعربية.', '- نقطة', '1. خطوة', 'English.', 'En français.',

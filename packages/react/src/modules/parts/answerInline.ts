@@ -1,12 +1,12 @@
-// The inline runs of one line of the answer: plain text, bold, italic, code and links, each read where its mark
-// starts. Models write light Markdown even when asked for plain text, so the module shows it as formatting. A mark
+// The inline runs of one line of the answer: plain text, bold, italic, crossed out, code and links, each read where its
+// mark starts. Models write light Markdown even when asked for plain text, so the module shows it as formatting. A mark
 // the stream has not closed yet stays plain text until its closing half arrives. An image is never drawn, since it
-// would load by itself: its description stays as text. A bare web address becomes a link labelled with its host
-// and path, its letters decoded and drawn left to right, and a link inside bold or italic text stays a link. A
-// link's words show their bold, italic and code, and a link or an address inside them stays text. An address in
-// angle brackets is a link without its brackets, and a `<br>` breaks the line. A backslash before punctuation shows
-// the punctuation alone, and one that ends a line is a line break once the next line joins its paragraph or list
-// item (joinLine). The blocks these runs make up are read in answerMarkdown.ts.
+// would load by itself: its description stays as text. A bare web address becomes a link labelled with its host and
+// path, its letters decoded and drawn left to right, and a link inside bold or italic text stays a link. A link's words
+// show their bold, italic and code, and a link or an address inside them stays text. An address in angle brackets is a
+// link without its brackets, and a `<br>` breaks the line. A backslash before punctuation shows the punctuation alone,
+// and one that ends a line is a line break once the next line joins its paragraph or list item (joinLine). The blocks
+// these runs make up are read in answerMarkdown.ts.
 
 import { leadsToSitePage } from '@tensorpass/aiconnect';
 
@@ -18,6 +18,7 @@ export type InlineRun =
   | { kind: 'text'; text: string; isolated?: true }
   | { kind: 'strong'; runs: InlineRun[] }
   | { kind: 'em'; runs: InlineRun[] }
+  | { kind: 'del'; runs: InlineRun[] }
   | { kind: 'code'; text: string }
   | { kind: 'link'; runs: InlineRun[]; href: string; address?: true };
 
@@ -80,12 +81,16 @@ const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
 const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
+// Words crossed out between two pairs of tildes, as GFM reads them, such as the old price in `~~$40~~ $30`. The words
+// neither start nor end with a space and close on the next pair, so each stretch of a line is read once. One tilde
+// alone stays text, since a model writes it for "about", as in `~5 km`.
+const DEL = /~~(?![\s~])((?:\\.|[^~\\\n]|~(?!~))+)(?<!\s)~~(?!~)/y;
 const LABEL_END = /[\]\n]/g;
 const BACKTICK = 0x60;
 // The characters a mark starts on, by their code: the reading looks each character of a line up here, which a
 // set of one character strings made slower, most of all for the letters outside ASCII.
 const MARK_STARTS = new Uint8Array(128);
-for (const mark of '\\*\x60![hHwW<') {
+for (const mark of '\\*~\x60![hHwW<') {
   MARK_STARTS[mark.charCodeAt(0)] = 1;
 }
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
@@ -406,11 +411,11 @@ function codeText(code: string): string {
   return code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code) ? code.slice(1, -1) : code;
 }
 
-// The line as bold and italic words are read: each asterisk and backslash inside a closed code span becomes a
-// letter, since a code span is read before them, as in CommonMark. An asterisk in `*.ts` or `SELECT *` then
-// neither closes the bold words around the span nor opens italic ones. The spans are the ones `codeAt` reads:
-// a run of backticks that no backslash escapes, closed by the next run of the same length on the line. Each
-// length's runs are searched once, from where the last search of that length stopped, so a line is read once.
+// The line as bold, italic and crossed out words are read: each asterisk, tilde and backslash inside a closed code span
+// becomes a letter, since a code span is read before them, as in CommonMark. An asterisk in `*.ts` or `SELECT *` then
+// neither closes the bold words around the span nor opens italic ones. The spans are the ones `codeAt` reads: a run of
+// backticks that no backslash escapes, closed by the next run of the same length on the line. Each length's runs are
+// searched once, from where the last search of that length stopped, so a line is read once.
 function boldReading(reading: LineReading): string {
   if (reading.boldReading !== undefined) {
     return reading.boldReading;
@@ -461,7 +466,7 @@ function boldReading(reading: LineReading): string {
       continue;
     }
     for (let inside = end; inside < close; inside += 1) {
-      if (chars[inside] === '*' || chars[inside] === '\\') {
+      if (chars[inside] === '*' || chars[inside] === '~' || chars[inside] === '\\') {
         chars[inside] = 'x';
       }
     }
@@ -471,8 +476,8 @@ function boldReading(reading: LineReading): string {
   return reading.boldReading;
 }
 
-// Bold, code or italic from the `*` or backtick at `at`. Bold and italic words are read with the line's
-// `inLink`, so bold words inside a link's words hold no link either. Where they end is read on `boldReading`,
+// Bold, code, italic or crossed out words from the `*`, backtick or `~` at `at`. All but code are read with the
+// line's `inLink`, so bold words inside a link's words hold no link either. Where they end is read on `boldReading`,
 // and their words are taken from the line itself.
 function delimitedAt(reading: LineReading, at: number): Mark | null {
   const { text, inLink } = reading;
@@ -480,6 +485,11 @@ function delimitedAt(reading: LineReading, at: number): Mark | null {
     return codeAt(reading, at);
   }
   const words = boldReading(reading);
+  if (text[at] === '~') {
+    const del = matchAt(DEL, words, at);
+    const end = at + (del?.[0].length ?? 0);
+    return del ? { end, run: { kind: 'del', runs: readRuns(text.slice(at + 2, end - 2), inLink) } } : null;
+  }
   const strong = matchAt(STRONG, words, at);
   if (strong) {
     const end = at + strong[0].length;
@@ -512,7 +522,7 @@ function markAt(reading: LineReading, at: number): Mark | null {
   if (text[at] === '[') {
     return inLink ? null : linkAt(reading, at);
   }
-  if (text[at] === '*' || text[at] === '\x60') {
+  if (text[at] === '*' || text[at] === '~' || text[at] === '\x60') {
     return delimitedAt(reading, at);
   }
   if (text[at] === '<') {

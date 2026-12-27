@@ -1,5 +1,5 @@
-// The inline runs of an answer as elements: bold, italic, code and links, shared by the blocks that hold text
-// (paragraphs, lists, table cells), with the caret that follows the last run while the answer streams. A link
+// The inline runs of an answer as elements: bold, italic, crossed out, code and links, shared by the blocks that
+// hold text (paragraphs, lists, table cells), with the caret that follows the last run while the answer streams. A link
 // labelled with its address carries dir="ltr", which also isolates it, so an address reads host first in a Hebrew
 // answer and a U+202E that the answer writes before it leaves the address in its written order. Its segments in
 // another script are drawn in a <bdi>, which isolates them with no invisible character in the text a visitor copies.
@@ -23,6 +23,8 @@ function Run({ run }: { run: InlineRun }) {
           <RunList runs={run.runs} />
         </em>
       );
+    case 'del':
+      return <del><RunList runs={run.runs} /></del>;
     case 'code':
       return <code>{run.text}</code>;
     case 'link': {

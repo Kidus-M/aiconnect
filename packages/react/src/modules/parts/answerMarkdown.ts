@@ -131,10 +131,11 @@ function addLine(state: LinesState, line: string, above: string): void {
 // through it as a paragraph does.
 export function keepAllowedLinks(blocks: AnswerBlock[], allowed: (href: string) => boolean): AnswerBlock[] {
   const runs = (items: InlineRun[]): InlineRun[] => items.flatMap((run): InlineRun[] => {
-    if (run.kind === 'strong' || run.kind === 'em' || (run.kind === 'link' && allowed(run.href))) {
-      return [{ ...run, runs: runs(run.runs) }];
+    if (run.kind === 'text' || run.kind === 'code') {
+      return [run];
     }
-    return run.kind === 'link' ? runs(run.runs) : [run];
+    const words = runs(run.runs);
+    return run.kind === 'link' && !allowed(run.href) ? words : [{ ...run, runs: words }];
   });
   const row = (cells: InlineRun[][]): InlineRun[][] => cells.map(runs);
   const item = ({ runs: words, blocks: inner }: ListItem): ListItem => ({
